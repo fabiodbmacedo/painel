@@ -441,6 +441,7 @@ const BADGE = {
 };
 const CUR = {EUR:['€','#1e40af'],USD:['$','#15803d'],GBP:['£','#7c3aed'],JPY:['¥','#b91c1c'],CHF:['₣','#dc2626']};
 const PALETTE = ['#e53935','#8e24aa','#3949ab','#039be5','#00897b','#43a047','#f4511e','#6d4c41','#546e7a','#d81b60','#5e35b1','#00acc1'];
+const normQ = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 let logoHook = null;   // chamado quando chega um logótipo novo (ex.: para atualizar a pesquisa aberta)
 function badge(sym, size=''){
   const logo = typeof Real !== 'undefined' && Real.logos.get(sym);
@@ -2840,7 +2841,10 @@ function openSearch(mode){
   const q = $('q');
   const results = () => {
     const term = q.value.trim().toUpperCase();
-    let list = CATALOG.filter(c => (cat==='Todos' || c.t===cat) && (!term || c.s.includes(term) || c.n.toUpperCase().includes(term)));
+    // Pesquisa tolerante: ignora acentos, espaços, hífenes e pontos ("take two" encontra "Take-Two")
+    const nt = normQ(term), words = term.split(/[\s\-.]+/).map(normQ).filter(Boolean);
+    const hit = c => { const a = normQ(c.s), b = normQ(c.n); return a.includes(nt) || b.includes(nt) || (words.length > 1 && words.every(w => b.includes(w) || a.includes(w))) };
+    let list = CATALOG.filter(c => (cat==='Todos' || c.t===cat) && (!term || hit(c)));
     // resultados reais do Finnhub (todas as ações dos EUA e outras bolsas)
     if (real && term && remoteTerm === term){
       const have = new Set(list.map(c => c.s));
@@ -2871,12 +2875,20 @@ function openSearch(mode){
     loading = true;
     remoteTimer = setTimeout(async () => {
       try{
-        const r = await Real.fhGet('search', {q:term});
+        // Variantes do termo: tal como escrito, com hífen, tudo junto e a palavra mais longa
+        const ws = term.split(/[\s\-.]+/).filter(Boolean);
+        const variants = [...new Set([term, ws.join('-'), ws.join(' '), ws.join(''), ws.length > 1 ? [...ws].sort((a,b) => b.length - a.length)[0] : ''].filter(v => v && v.length >= 1))].slice(0, 4);
+        const rs = await Promise.all(variants.map(v => Real.fhGet('search', {q:v}).catch(e => (v === term ? Promise.reject(e) : {result:[]}))));
         if (q.value.trim().toUpperCase() !== term) return;
+        const r = {result: rs.flatMap(x => x.result || [])};
         remote = (r.result || []).filter(x => x.symbol && !x.symbol.includes(':')).slice(0, 30).map(x => {
           const suf = (x.symbol.match(/\.([A-Z]{1,2})$/) || [])[1];
           return {s:x.symbol, n:(x.description || x.symbol).replace(/\b\w+/g, w => w[0] + w.slice(1).toLowerCase()), t:FH_TYPE[x.type] || 'Outro', x: suf ? (EXCH[suf] || suf) : 'EUA', remote:true};
-        }).sort((a,b) => (a.x === 'EUA' ? 0 : 1) - (b.x === 'EUA' ? 0 : 1));
+        });
+        // Ordena por relevância: primeiro os que contêm o termo completo, depois as bolsas dos EUA
+        const nt = normQ(term), wsN = ws.map(normQ);
+        const score = r => { const a = normQ(r.s), b = normQ(r.n); return (a === nt ? 0 : b.includes(nt) || a.includes(nt) ? 1 : wsN.every(w => b.includes(w)) ? 2 : 3) * 2 + (r.x === 'EUA' ? 0 : 1) };
+        remote = remote.map((r, i) => ({r, i, k:score(r)})).sort((a,b) => a.k - b.k || a.i - b.i).map(x => x.r).slice(0, 40);
         // O Finnhub devolve às vezes o mesmo símbolo várias vezes (ex.: empresa e classe de ações): fica só um, com o nome mais simples
         const uniq = new Map();
         for (const r of remote){ const cur = uniq.get(r.s); if (!cur || r.n.length < cur.n.length) uniq.set(r.s, r) }
