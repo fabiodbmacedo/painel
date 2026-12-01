@@ -2791,6 +2791,7 @@ function updateLiveBar(addVol){
    Arranque
    ============================================================ */
 (async function start(){
+  const freshLocal = !lsGet('settings');
   S = normaliseSettings(lsGet('settings') || {});
   applyTheme(); applyLayout(); updateEvBtn();
   renderTools(); renderTF(); applyScale(); renderWatchlist();
@@ -2799,14 +2800,18 @@ function updateLiveBar(addVol){
   await Store.init();
   if (Store.mode === 'cloud' || Store.mode === 'github'){
     setSaveState('saving');
-    const remote = await Store.load('settings');
+    // No GitHub distinguimos "não existe" (null) de "falhou" (undefined → fica o que está neste browser)
+    const remote = Store.mode === 'github' ? await GH.get('settings').catch(e => { setSaveState('err', e.message); return undefined }) : await Store.load('settings');
+    if (remote) lsSet('settings', remote);
     if (remote && Array.isArray(remote.lists) && remote.lists.length){
       S = normaliseSettings(remote); drawings.clear(); hist.clear(); applyTheme(); applyLayout(); updateEvBtn();
       renderTools(); applyScale(); await loadChart(); buildStudies(); renderLegends();
-    } else {
-      saveSettings();
-      // Primeira ligação ao GitHub: envia também os desenhos que já estavam neste browser
-      if (Store.mode === 'github') for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k && k.startsWith('mkt.d:')){ const v = lsGet(k.slice(4)); if (v?.items?.length) Store.save(k.slice(4), v) } }
+    } else if (remote !== undefined && !(Store.mode === 'github' && freshLocal)) saveSettings();
+    // (num browser novo, sem listas próprias, não enviamos as predefinidas: não se sobrepõem às de outro dispositivo)
+    if (Store.mode === 'github'){
+      // Envia os desenhos que só existem neste browser (nunca substitui os que já estão no GitHub)
+      const keys = []; for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k && k.startsWith('mkt.d:')) keys.push(k.slice(4)) }
+      for (const name of keys){ const v = lsGet(name); if (!v?.items?.length) continue; const r = await GH.get(name).catch(() => undefined); if (r === null) Store.save(name, v) }
     }
     if (Store.mode === 'github'){
       const cfg = await Store.load('config'), local = window.PAINEL_CONFIG || lsGet('keys');
