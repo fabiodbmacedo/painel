@@ -22,7 +22,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-famil
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 input,select,textarea{font:inherit;color:var(--text)}
 svg{display:block}
-.app{display:grid;grid-template-rows:46px 1fr;grid-template-columns:48px 1fr 320px;height:100vh;height:100dvh}
+.app{display:grid;grid-template-rows:46px 1fr;grid-template-columns:48px 1fr var(--side,320px);height:100vh;height:100dvh}
 /* Barra de topo */
 .topbar{grid-column:1/4;display:flex;align-items:center;gap:3px;padding:0 8px;background:var(--panel);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
 .topbar::-webkit-scrollbar{display:none}
@@ -110,9 +110,24 @@ svg{display:block}
 .ibtn svg{width:18px;height:18px}
 .cols{display:grid;grid-template-columns:1fr 84px 66px;padding:6px 12px;color:var(--muted);font-size:11px;border-bottom:1px solid var(--border)}
 .cols span:nth-child(n+2){text-align:right}
+.cols{position:relative;align-items:center}
+.cols .colbtn{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:22px;height:22px;display:grid;place-items:center;border-radius:4px;color:var(--muted);background:var(--panel)}
+.cols .colbtn:hover{background:var(--hover);color:var(--text)}
+.cols span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wl.wide{overflow-x:auto}
+.row .cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .cell.b{font-weight:600}
+.row .cell.dim{color:var(--muted)}
+.mi .chk{width:16px;display:inline-grid;place-items:center;color:var(--accent);font-weight:700}
 .wl{flex:1;overflow-y:auto;min-height:0}
 .row{position:relative;display:grid;grid-template-columns:1fr 84px 66px;align-items:center;padding:6px 12px;cursor:pointer;border-left:2px solid transparent}
 .row:hover{background:var(--hover)}
+.row{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.row.dragging{z-index:5;background:var(--panel);box-shadow:0 6px 20px rgba(0,0,0,.2);cursor:grabbing}
+.row.drop-before{box-shadow:inset 0 2px 0 var(--accent)}
+.row.drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
+.wl.sorting .row:not(.dragging){transition:box-shadow .08s}
+.wl.sorting .x{display:none!important}
 .row.cur{background:rgba(41,98,255,.12);border-left-color:var(--accent)}
 .row .sc{display:flex;align-items:center;gap:9px;min-width:0}
 .row .s{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -321,9 +336,10 @@ body.light .backdrop{background:rgba(19,23,34,.35)}
       <select id="listSel" title="Watchlist"></select>
       <button class="ibtn" id="newList" data-tip="Nova lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
       <button class="ibtn" id="renList" data-tip="Mudar o nome da lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+      <button class="ibtn" id="wlColBtn" data-tip="Colunas da watchlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg></button>
       <button class="ibtn" id="delList" data-tip="Apagar lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
     </div>
-    <div class="cols"><span>Símbolo</span><span>Último</span><span>Var. %</span></div>
+    <div class="cols" id="wlHead"></div>
     <div class="wl" id="wl"></div>
     <div class="details" id="details"></div>
   </aside>
@@ -425,6 +441,7 @@ const BADGE = {
 };
 const CUR = {EUR:['€','#1e40af'],USD:['$','#15803d'],GBP:['£','#7c3aed'],JPY:['¥','#b91c1c'],CHF:['₣','#dc2626']};
 const PALETTE = ['#e53935','#8e24aa','#3949ab','#039be5','#00897b','#43a047','#f4511e','#6d4c41','#546e7a','#d81b60','#5e35b1','#00acc1'];
+let logoHook = null;   // chamado quando chega um logótipo novo (ex.: para atualizar a pesquisa aberta)
 function badge(sym, size=''){
   const logo = typeof Real !== 'undefined' && Real.logos.get(sym);
   if (logo) return `<span class="bdg ${size}"><img src="${logo}" alt=""></span>`;
@@ -613,7 +630,7 @@ const Real = {
     for (const sym of syms){
       try{
         const q = await this.fhGet('quote', {symbol:sym});
-        if (q && q.c){ this.live.set(sym, {price:q.c, prev:q.pc || q.c, hi:q.h || q.c, lo:q.l || q.c, t:q.t, src:'fh'}); this.lastOk = Date.now() }
+        if (q && q.c){ const old = this.live.get(sym) || {}; this.live.set(sym, {price:q.c, prev:q.pc || q.c, hi:q.h || q.c, lo:q.l || q.c, open:q.o || null, t:q.t, src:'fh', ext:old.ext, extT:old.extT}); this.lastOk = Date.now() }
       }catch(e){ this.err = 'Finnhub: ' + e.message }
     }
   },
@@ -623,7 +640,7 @@ const Real = {
       try{
         const q = await this.tdGet('quote', this.tdParams(sym), sym === S.symbol ? 1 : 2);
         const price = +q.close; if (!price) continue;
-        this.live.set(sym, {price, prev:+q.previous_close || price, hi:+q.high || price, lo:+q.low || price, src:'td'}); this.lastOk = Date.now();
+        this.live.set(sym, {price, prev:+q.previous_close || price, hi:+q.high || price, lo:+q.low || price, open:+q.open || null, vol:+q.volume || null, src:'td'}); this.lastOk = Date.now();
       }catch(e){ if (e.skip) continue; if (e.code === 404 || e.code === 400) this.simFor.set(sym, e.message); else this.err = 'Twelve Data: ' + e.message }
     }
   },
@@ -639,7 +656,9 @@ const Real = {
       if (m.type !== 'trade' || !Array.isArray(m.data)) return;
       for (const t of m.data){
         const q = this.live.get(t.s); if (!q) continue;
-        q.price = t.p; q.hi = Math.max(q.hi, t.p); q.lo = Math.min(q.lo, t.p); q.src = 'ws';
+        // Fora da sessão normal (9h30–16h de Nova Iorque) o negócio é de pré/pós-mercado: vai para a coluna própria
+        if (t.t && !usRegular(t.t)){ q.ext = t.p; q.extT = t.t; continue }
+        q.ext = null; q.price = t.p; q.hi = Math.max(q.hi, t.p); q.lo = Math.min(q.lo, t.p); q.src = 'ws';
         if (t.s === S.symbol) this.wsVol += t.v || 0;
       }
       this.lastOk = Date.now();
@@ -663,14 +682,14 @@ const Real = {
     try{
       const p = await this.fhGet('stock/profile2', {symbol:sym});
       if (p && p.name && metaFor(sym).t === 'Outro'){ metaFor(sym).n = p.name; metaFor(sym).x = p.exchange || '—' }
-      if (p && p.logo && /^https:\/\//.test(p.logo) && this.mode === 'fetch'){ this.logos.set(sym, p.logo); lsSet('logo:'+sym, {img:p.logo, name:p.name}); renderWatchlist(); renderLegends() }
+      if (p && p.logo && /^https:\/\//.test(p.logo) && this.mode === 'fetch'){ this.logos.set(sym, p.logo); lsSet('logo:'+sym, {img:p.logo, name:p.name}); renderWatchlist(); renderLegends(); logoHook?.() }
       else if (p && p.logo && /^https:\/\//.test(p.logo)){
         await this.slot();
         const b64 = await new Promise((res, rej) => {
           const pr = this.desk.childProcess.spawn('/bin/sh', ['-c', 'curl -s -m 20 "$1" | base64', 'sh', p.logo]);
           let out = ''; pr.stdout.on('data', c => out += c); pr.on('error', rej); pr.on('close', code => code === 0 ? res(out.replace(/\s+/g,'')) : rej(new Error('logo')));
         }).finally(() => this.free());
-        if (b64 && b64.length > 100){ const mime = /\.svg/i.test(p.logo) ? 'image/svg+xml' : 'image/png'; const url = `data:${mime};base64,${b64}`; this.logos.set(sym, url); lsSet('logo:'+sym, {img:url, name:p.name}); renderWatchlist(); renderLegends() }
+        if (b64 && b64.length > 100){ const mime = /\.svg/i.test(p.logo) ? 'image/svg+xml' : 'image/png'; const url = `data:${mime};base64,${b64}`; this.logos.set(sym, url); lsSet('logo:'+sym, {img:url, name:p.name}); renderWatchlist(); renderLegends(); logoHook?.() }
       }
     }catch(e){}
   },
@@ -947,6 +966,9 @@ function normaliseSettings(s){
   });
   delete out.ind;
   out.groupCur = out.groupCur || {};
+  if (!Array.isArray(out.wlCols)) out.wlCols = ['last','chgp'];
+  if (out.wlLogo == null) out.wlLogo = true;
+  if (out.wlDesc == null) out.wlDesc = true;
   out.events = {...d.events, ...(s.events || {})};
   out.meta = s.meta || {};
   for (const [sym, m] of Object.entries(out.meta)) if (!CATALOG.some(c => c.s === sym)) META.set(sym, {s:sym, b:100, v:.02, ...metaFor(sym), ...m});
@@ -1257,6 +1279,8 @@ async function loadChart(keepRange){
   bars = h;
   buildMainSeries(); setStudyData();
   if (!keepRange) ts.setVisibleLogicalRange({from: bars.length-(innerWidth<820?60:130), to: bars.length+10});
+  // Ao mudar de símbolo, como no TradingView: zoom e escalas de preço voltam ao automático
+  if (sym !== loadChart.lastSym){ resetPriceScale(); if (keepRange) resetTimeScale(); loadChart.lastSym = sym }
   $('symLabel').textContent = sym; $('symBadge').innerHTML = badge(sym,'sm');
   if (!drawings.has(sym)){
     const saved = await Store.load('d:'+sym);
@@ -2600,19 +2624,87 @@ setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString('pt-P
    Watchlists
    ============================================================ */
 const lastPx = new Map();
+// Sessão normal das bolsas dos EUA (hora de Nova Iorque, dias úteis 9h30–16h)
+const nyFmt = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', weekday:'short', hour:'2-digit', minute:'2-digit', hour12:false});
+function usRegular(ms){
+  const p = Object.fromEntries(nyFmt.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  if (p.weekday === 'Sat' || p.weekday === 'Sun') return false;
+  const m = (+p.hour % 24) * 60 + +p.minute; return m >= 570 && m < 960;
+}
+/* Colunas da watchlist (como no TradingView: escolhe-se no ⋯ do cabeçalho) */
+const WL_COLS = [
+  {k:'last', h:'Último', n:'Último preço'},
+  {k:'chg', h:'Var.', n:'Variação'},
+  {k:'chgp', h:'Var. %', n:'Variação %'},
+  {k:'open', h:'Abert.', n:'Abertura'},
+  {k:'hi', h:'Máx.', n:'Máximo do dia'},
+  {k:'lo', h:'Mín.', n:'Mínimo do dia'},
+  {k:'vol', h:'Vol.', n:'Volume'},
+  {k:'ext', h:'Pré/pós', n:'Preço em pré/pós-mercado'},
+  {k:'extp', h:'Pré/pós %', n:'Variação % em pré/pós-mercado'},
+];
+const compactNum = v => v >= 1e9 ? (v/1e9).toFixed(2)+' B' : v >= 1e6 ? (v/1e6).toFixed(2)+' M' : v >= 1e3 ? (v/1e3).toFixed(1)+' K' : String(Math.round(v));
+function wlCell(s, k, q){
+  const ok = v => v != null && !isNaN(v);
+  const sgn = v => (v >= 0 ? '+' : '');
+  const ch = q.price - q.prev, pc = ch / q.prev * 100;
+  switch (k){
+    case 'last': return {t: ok(q.price) ? fmt(s, q.price) : '—'};
+    case 'chg': return ok(ch) ? {t: sgn(ch) + fmt(s, ch), c: ch >= 0 ? 'up' : 'down'} : {t:'—', c:'dim'};
+    case 'chgp': return ok(pc) ? {t: sgn(pc) + pc.toFixed(2) + '%', c: (pc >= 0 ? 'up' : 'down') + ' b'} : {t:'—', c:'dim'};
+    case 'open': return ok(q.open) ? {t: fmt(s, q.open)} : {t:'—', c:'dim'};
+    case 'hi': return ok(q.hi) ? {t: fmt(s, q.hi)} : {t:'—', c:'dim'};
+    case 'lo': return ok(q.lo) ? {t: fmt(s, q.lo)} : {t:'—', c:'dim'};
+    case 'vol': return ok(q.vol) && q.vol > 0 ? {t: compactNum(q.vol)} : {t:'—', c:'dim'};
+    case 'ext': return ok(q.ext) ? {t: fmt(s, q.ext)} : {t:'—', c:'dim'};
+    case 'extp': { const e = (q.ext - q.price) / q.price * 100; return ok(q.ext) && ok(e) ? {t: sgn(e) + e.toFixed(2) + '%', c: (e >= 0 ? 'up' : 'down') + ' b'} : {t:'—', c:'dim'} }
+  }
+  return {t:''};
+}
+const wlColsActive = () => S.wlCols.filter(k => WL_COLS.some(c => c.k === k));
+function wlGrid(){ const n = wlColsActive().length; return `minmax(${S.wlLogo ? 96 : 70}px,1fr)` + (n ? ` repeat(${n}, ${n > 3 ? 62 : 70}px)` : '') }
+function renderWlHead(){
+  const cols = wlColsActive();
+  $('wlHead').style.gridTemplateColumns = wlGrid();
+  $('wlHead').innerHTML = `<span>Símbolo</span>` + cols.map(k => `<span>${WL_COLS.find(c => c.k === k).h}</span>`).join('');
+  // Com mais colunas, a watchlist alarga (como no TradingView), até um máximo razoável
+  const need = (S.wlLogo ? 96 : 70) + cols.length * (cols.length > 3 ? 62 : 70) + 40;
+  const w = Math.min(Math.max(320, need), 560) + 'px';
+  if (renderWlHead.w !== w){ renderWlHead.w = w; document.documentElement.style.setProperty('--side', w); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))) }
+  $('wl').classList.toggle('wide', need > 560);
+}
+function openWlColsMenu(anchor){
+  const chk = on => `<span class="chk">${on ? '✓' : ''}</span>`;
+  const html = () => `<div class="mh">Colunas</div>` + WL_COLS.map(c => `<button class="mi" data-col="${c.k}">${chk(S.wlCols.includes(c.k))}<span>${c.n}</span></button>`).join('') +
+    msep + `<div class="mh">Símbolo</div><button class="mi" data-col="_logo">${chk(S.wlLogo)}<span>Logótipo</span></button><button class="mi" data-col="_desc">${chk(S.wlDesc)}<span>Descrição</span></button>` +
+    msep + `<button class="mi" data-col="_reset"><span class="chk"></span><span>Repor predefinição</span></button>`;
+  showMenu(anchor, html(), 'below', ev => {
+    const b = ev.target.closest('[data-col]'); if (!b) return;
+    const k = b.dataset.col;
+    if (k === '_logo') S.wlLogo = !S.wlLogo;
+    else if (k === '_desc') S.wlDesc = !S.wlDesc;
+    else if (k === '_reset'){ S.wlCols = ['last','chgp']; S.wlLogo = true; S.wlDesc = true }
+    else S.wlCols = S.wlCols.includes(k) ? S.wlCols.filter(x => x !== k) : WL_COLS.map(c => c.k).filter(x => x === k || S.wlCols.includes(x));
+    saveSettings(); renderWatchlist();
+    $('menu').innerHTML = html();   // o menu fica aberto para escolher várias colunas
+  });
+}
+$('wlColBtn').addEventListener('click', e => openWlColsMenu(e.currentTarget));
+$('wlHead').addEventListener('contextmenu', e => { e.preventDefault(); openWlColsMenu(pointAnchor(e.clientX, e.clientY)) });
+let wlDrag = null, suppressWlClick = false;
 function renderLists(){ $('listSel').innerHTML = S.lists.map(l => `<option value="${l.id}" ${l.id===activeList().id?'selected':''}>${esc(l.name)} (${l.symbols.length})</option>`).join('') }
 function renderWatchlist(){
-  renderLists();
-  const l = activeList();
+  if (wlDrag?.on) return;   // não reconstruir a lista a meio de um arrasto
+  renderLists(); renderWlHead();
+  const l = activeList(), cols = wlColsActive(), grid = wlGrid();
   const add = `<button class="add-row" id="addSym">+ Adicionar símbolo</button>`;
   if (!l.symbols.length){ $('wl').innerHTML = `<div class="empty">Esta lista está vazia.<br>Adiciona símbolos com o botão abaixo ou com a ☆ no topo.</div>` + add }
   else $('wl').innerHTML = l.symbols.map(s => {
-    const q = Data.quote(s), ch = (q.price-q.prev)/q.prev*100, cls = ch>=0?'up':'down';
-    if (Data === Real) Real.loadProfile(s);
-    return `<div class="row ${s===S.symbol?'cur':''}" data-s="${esc(s)}">
-      <div class="sc">${badge(s)}<div style="min-width:0"><div class="s">${esc(s)}</div><div class="n">${esc(metaFor(s).n)}</div></div></div>
-      <div class="p" data-p>${fmt(s,q.price)}</div>
-      <div class="c ${cls}" data-c>${isNaN(ch) ? '—' : (ch>=0?'+':'')+ch.toFixed(2)+'%'}</div>
+    const q = Data.quote(s);
+    if (Data === Real && S.wlLogo) Real.loadProfile(s);
+    return `<div class="row ${s===S.symbol?'cur':''}" data-s="${esc(s)}" style="grid-template-columns:${grid}">
+      <div class="sc">${S.wlLogo ? badge(s) : ''}<div style="min-width:0"><div class="s">${esc(s)}</div>${S.wlDesc ? `<div class="n">${esc(metaFor(s).n)}</div>` : ''}</div></div>` +
+      cols.map(k => { const c = wlCell(s, k, q); return `<div class="cell ${c.c || ''}" data-k="${k}">${c.t}</div>` }).join('') + `
       <button class="x" data-rm data-tip="Remover da lista">${svg(ICO.x,2.4).replace('<svg','<svg width="14" height="14"')}</button>
     </div>`;
   }).join('') + add;
@@ -2620,15 +2712,63 @@ function renderWatchlist(){
 }
 function refreshPrices(){
   for (const row of $('wl').querySelectorAll('.row')){
-    const s = row.dataset.s, q = Data.quote(s), ch = (q.price-q.prev)/q.prev*100;
-    const pEl = row.querySelector('[data-p]'), cEl = row.querySelector('[data-c]'), before = lastPx.get(s);
-    pEl.textContent = fmt(s, q.price);
-    cEl.textContent = isNaN(ch) ? '—' : (ch>=0?'+':'') + ch.toFixed(2) + '%'; cEl.className = 'c ' + (ch>=0?'up':'down');
-    if (before != null && !isNaN(q.price) && fmt(s,before) !== fmt(s,q.price)){ pEl.classList.remove('flash-up','flash-down'); void pEl.offsetWidth; pEl.classList.add(q.price > before ? 'flash-up' : 'flash-down') }
+    const s = row.dataset.s, q = Data.quote(s), before = lastPx.get(s);
+    for (const el of row.querySelectorAll('[data-k]')){ const c = wlCell(s, el.dataset.k, q); el.textContent = c.t; el.className = 'cell ' + (c.c || '') }
+    const pEl = row.querySelector('[data-k="last"]');
+    if (pEl && before != null && !isNaN(q.price) && fmt(s,before) !== fmt(s,q.price)){ pEl.classList.remove('flash-up','flash-down'); void pEl.offsetWidth; pEl.classList.add(q.price > before ? 'flash-up' : 'flash-down') }
     lastPx.set(s, q.price);
   }
 }
+/* Reordenar a watchlist: arrastar com o rato, ou tocar e manter (0,35 s) e arrastar no telemóvel */
+$('wl').addEventListener('pointerdown', e => {
+  const row = e.target.closest('.row'); if (!row || e.button !== 0 || e.target.closest('[data-rm]')) return;
+  const d = wlDrag = {row, sym:row.dataset.s, y0:e.clientY, id:e.pointerId, on:false, touch:e.pointerType !== 'mouse'};
+  if (d.touch) d.timer = setTimeout(() => startWlDrag(d), 350);
+});
+function startWlDrag(d){
+  if (wlDrag !== d) return;
+  d.on = true; d.row.classList.add('dragging'); $('wl').classList.add('sorting'); tipEl.classList.remove('show');
+  if (d.touch) navigator.vibrate?.(15);
+}
+function moveWlDrag(x, y){
+  const d = wlDrag, wl = $('wl');
+  d.row.style.transform = `translateY(${y - d.y0 + (wl.scrollTop - (d.st0 ??= wl.scrollTop))}px)`;
+  const rows = [...wl.querySelectorAll('.row')].filter(r => r !== d.row);
+  let idx = rows.length;
+  for (let i = 0; i < rows.length; i++){ const r = rows[i].getBoundingClientRect(); if (y < r.top + r.height / 2){ idx = i; break } }
+  d.idx = idx;
+  rows.forEach((r, i) => { r.classList.toggle('drop-before', i === idx); r.classList.toggle('drop-after', i === rows.length - 1 && idx === rows.length) });
+  const wr = wl.getBoundingClientRect();
+  if (y < wr.top + 28) wl.scrollTop -= 10; else if (y > wr.bottom - 28) wl.scrollTop += 10;
+}
+addEventListener('pointermove', e => {
+  const d = wlDrag; if (!d || e.pointerId !== d.id) return;
+  if (!d.on){
+    if (d.touch){ if (Math.abs(e.clientY - d.y0) > 8){ clearTimeout(d.timer); wlDrag = null } return }
+    if (Math.abs(e.clientY - d.y0) < 5) return;
+    startWlDrag(d);
+  }
+  moveWlDrag(e.clientX, e.clientY);
+});
+// No telemóvel, enquanto se arrasta, a lista não pode fazer scroll sozinha
+$('wl').addEventListener('touchmove', e => { if (wlDrag?.on){ e.preventDefault(); const t = e.touches[0]; moveWlDrag(t.clientX, t.clientY) } }, {passive:false});
+function endWlDrag(e){
+  const d = wlDrag; if (!d || (e?.pointerId != null && e.pointerId !== d.id && e.type !== 'touchend')) return;
+  if (e?.type === 'pointercancel' && d.on && d.touch) return;   // o browser cancela o ponteiro no toque; o touchend é que fecha
+  clearTimeout(d.timer); wlDrag = null;
+  if (!d.on) return;
+  $('wl').classList.remove('sorting');
+  const l = activeList(), rest = l.symbols.filter(x => x !== d.sym);
+  if (d.idx != null){ rest.splice(d.idx, 0, d.sym); if (rest.join() !== l.symbols.join()){ l.symbols = rest; saveSettings() } }
+  suppressWlClick = true; setTimeout(() => suppressWlClick = false, 60);
+  renderWatchlist();
+}
+addEventListener('pointerup', endWlDrag); addEventListener('pointercancel', endWlDrag);
+$('wl').addEventListener('touchend', endWlDrag); $('wl').addEventListener('touchcancel', endWlDrag);
+function moveInList(sym, where){ const l = activeList(), rest = l.symbols.filter(x => x !== sym); where === 'top' ? rest.unshift(sym) : rest.push(sym); l.symbols = rest; saveSettings(); renderWatchlist() }
+
 $('wl').addEventListener('click', e => {
+  if (suppressWlClick) return;
   const row = e.target.closest('.row'); if (!row) return;
   const s = row.dataset.s;
   if (e.target.closest('[data-rm]')){ const l = activeList(); l.symbols = l.symbols.filter(x => x !== s); saveSettings(); renderWatchlist(); updateStar(); return }
@@ -2638,10 +2778,11 @@ $('wl').addEventListener('click', e => {
 // Botão direito numa linha da watchlist: mover / copiar para outra lista, remover
 $('wl').addEventListener('contextmenu', e => {
   const row = e.target.closest('.row'); if (!row) return;
-  e.preventDefault(); tipEl.classList.remove('show');
+  e.preventDefault(); if (wlDrag) return; tipEl.classList.remove('show');
   const sym = row.dataset.s, cur = activeList(), others = S.lists.filter(l => l.id !== cur.id);
   const item = (act, label, extra='') => `<button class="mi" data-wl="${act}" ${extra}><span>${label}</span></button>`;
   let h = `<div class="mh">${esc(sym)}</div>` + item('open','Abrir o gráfico');
+  h += item('top','Mover para o topo da lista') + item('bottom','Mover para o fim da lista');
   h += msep + `<div class="mh">Mover para</div>` + others.map(l => item('move', esc(l.name), `data-to="${l.id}"`)).join('') + item('movenew','Nova lista…');
   if (others.length) h += msep + `<div class="mh">Copiar para</div>` + others.map(l => item('copy', esc(l.name) + (l.symbols.includes(sym) ? ' <span class="k">já está</span>' : ''), `data-to="${l.id}"`)).join('');
   h += msep + item('rm','Remover desta lista');
@@ -2651,6 +2792,7 @@ $('wl').addEventListener('contextmenu', e => {
     const act = b.dataset.wl, to = S.lists.find(l => l.id === b.dataset.to);
     const addTo = l => { if (!l.symbols.includes(sym)) l.symbols.push(sym) };
     if (act === 'open'){ if (sym !== S.symbol){ S.symbol = sym; saveSettings(); loadChart() } return }
+    if (act === 'top' || act === 'bottom') return moveInList(sym, act);
     if (act === 'move' && to){ addTo(to); cur.symbols = cur.symbols.filter(x => x !== sym) }
     if (act === 'copy' && to) addTo(to);
     if (act === 'movenew'){
@@ -2710,6 +2852,8 @@ function openSearch(mode){
   const render = () => {
     $('cats').innerHTML = CATS.map(c => `<button class="chip ${c===cat?'on':''}" data-cat="${c}">${c}</button>`).join('');
     const list = results(); kb = Math.min(kb, Math.max(0, list.length-1)); const inList = new Set(activeList().symbols);
+    // Logótipos: pede os dos primeiros resultados (como na watchlist) e volta a desenhar quando chegam
+    if (real){ list.slice(0, 12).forEach(c => Real.loadProfile(c.s)); let t; logoHook = () => { if (!$('res')) { logoHook = null; return } clearTimeout(t); t = setTimeout(render, 120) } }
     $('res').innerHTML = list.map((c,i) => {
       const tag = mode==='add' && inList.has(c.s) ? '✓ na lista' : c.remote ? `${c.t} · ${c.x}${c.x !== 'EUA' ? ' · só simulado' : ''}` : c.t;
       return `<div class="res ${i===kb?'kb':''}" data-s="${esc(c.s)}">${META.has(c.s)||c.remote?badge(c.s,'sm'):'<span></span>'}<span class="rs">${esc(c.s)}</span><span class="rn">${esc(c.n)}</span><span class="rt">${esc(tag)}</span></div>`;
