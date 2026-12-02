@@ -263,8 +263,23 @@ body.light .backdrop{background:rgba(19,23,34,.35)}
 .keyrow{display:flex;gap:8px;align-items:center}
 .stat-ok{color:#089981;font-weight:600}.stat-bad{color:var(--down);font-weight:600}
 .mobile-only{display:none}
+.tools .mob{display:none}
+@media (max-width:820px){ .tools .mob{display:flex} }
 @media (max-width:820px){
-  .app{grid-template-columns:44px 1fr}
+  .app{grid-template-columns:1fr}
+  /* Ferramentas de desenho: paleta flutuante aberta pelo botão do lápis */
+  .tools{position:fixed;left:8px;top:54px;bottom:auto;max-height:calc(100dvh - 120px);width:50px;overflow-y:auto;z-index:45;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:6px 0;display:none}
+  .tools.mopen{display:flex}
+  .fab{position:absolute;left:10px;bottom:38px;z-index:8;width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:var(--panel);color:var(--text);box-shadow:0 4px 14px rgba(0,0,0,.2);display:flex;align-items:center;justify-content:center}
+  .fab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .fab svg{width:22px;height:22px}
+  #tfs,.topbar .sep{display:none!important}
+  .tfm{font-weight:600;gap:2px;padding:0 8px}
+  .topbar{gap:0;padding:0 4px}
+  .topbar .tbtn{padding:0 7px;min-width:0}
+  #undoBtn,#redoBtn{display:none}
+  .side:not(.open){box-shadow:none}
+  #symLabel{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tg{width:42px}
   .tools .tool{width:34px;height:34px}
   .chev{opacity:1;width:8px}
@@ -293,6 +308,7 @@ body.light .backdrop{background:rgba(19,23,34,.35)}
     <button class="tbtn mobile-only" id="wlToggle" data-tip="Watchlist"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></button>
     <div class="sep"></div>
     <div id="tfs" style="display:flex;gap:2px"></div>
+    <button class="tbtn mobile-only tfm" id="tfMBtn" data-tip="Intervalo de tempo"></button>
     <div class="sep"></div>
     <button class="tbtn" id="typeBtn" data-tip="Tipo de gráfico"></button>
     <button class="tbtn" id="indBtn" data-tip="Indicadores"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17c3-6 5-9 8-5s5 1 10-7"/><path d="M3 21h18"/></svg><span class="lbl">Indicadores</span></button>
@@ -312,6 +328,7 @@ body.light .backdrop{background:rgba(19,23,34,.35)}
   <main class="chart-area">
     <div class="panes" id="panes">
       <div class="pane" id="mainPane">
+        <button class="fab mobile-only" id="drawFab" aria-label="Ferramentas de desenho"></button>
         <div class="chart" id="chart"></div>
         <canvas id="overlay"></canvas>
         <div class="legend" id="legend"></div>
@@ -1454,13 +1471,19 @@ function renderTools(){
   h += `<div class="tg"><button class="tool ${S.magnet?'on':''}" data-act="magnet" data-tip="Modo íman (cola aos preços A/M/m/F)">${iconSvg(MAGNET_ICON)}</button></div>`;
   h += `<div class="tg"><button class="tool ${hiddenAll?'on':''}" data-act="hide" data-tip="${hiddenAll?'Mostrar':'Ocultar'} todos os desenhos" data-kbd="${MOD}${ALT}H">${iconSvg(hiddenAll?ICO.eyeOff:ICO.eye)}</button></div>`;
   h += `<div class="tg"><button class="tool" data-act="clear" data-tip="Remover todos os desenhos deste símbolo">${iconSvg(ICO.trash)}</button></div>`;
+  h += `<div class="sep2 mob"></div><div class="tg mob"><button class="tool" data-act="undo" data-tip="Desfazer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button></div><div class="tg mob"><button class="tool" data-act="redo" data-tip="Refazer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg></button></div>`;
   $('tools').innerHTML = h;
+  // Botão flutuante do telemóvel: mostra a ferramenta ativa (ou um lápis) e fica azul enquanto há ferramenta escolhida
+  const fab = $('drawFab');
+  if (fab){ fab.classList.toggle('on', tool !== 'cursor'); fab.innerHTML = tool !== 'cursor' && T[tool] ? iconSvg(T[tool].icon) : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>' }
 }
 $('tools').addEventListener('click', async e => {
   const ch = e.target.closest('[data-group]');
   if (ch){ openToolFlyout(ch); return }
   const a = e.target.closest('[data-act]')?.dataset.act;
   if (a === 'magnet'){ S.magnet = !S.magnet; renderTools(); saveSettings(); return }
+  if (a === 'undo'){ undo(); return }
+  if (a === 'redo'){ redo(); return }
   if (a === 'hide'){ toggleHidden(); return }
   if (a === 'clear'){
     if (!dr().length) return;
@@ -1506,8 +1529,18 @@ function hintFor(){
   const k = drawState ? drawState.pts.length : 1;
   return t.n === 2 ? (k < 2 ? 'Clica e arrasta (ou clica em dois pontos) · ⇧ para alinhar' : 'Clica no segundo ponto') : `Ponto ${Math.min(k, t.n)} de ${t.n} · clica para continuar`;
 }
+const isMobile = () => matchMedia('(max-width:820px)').matches;
+function closeToolsPalette(){ $('tools').classList.remove('mopen') }
+$('drawFab').addEventListener('click', e => {
+  e.stopPropagation();
+  // Com uma ferramenta ativa, tocar no botão volta ao cursor; sem ferramenta, abre a paleta
+  if (tool !== 'cursor' && !$('tools').classList.contains('mopen')){ setTool('cursor'); return }
+  $('tools').classList.toggle('mopen');
+});
+document.addEventListener('pointerdown', e => { if (isMobile() && $('tools').classList.contains('mopen') && !e.target.closest('#tools,#drawFab,#menu')) closeToolsPalette() }, true);
 function setTool(id){
   tool = id; drawState = null; renderTools(); updateHint();
+  if (isMobile() && id !== 'cursor') closeToolsPalette();
   mainPane.dataset.cur = id === 'cursor' ? '' : 'crosshair';
 }
 function updateHint(){ const h = $('hint'), txt = tool === 'cursor' ? '' : hintFor(); h.textContent = txt; h.classList.toggle('show', !!txt) }
@@ -1886,8 +1919,30 @@ function localXY(e){ const r = mainPane.getBoundingClientRect(); return {x:e.cli
 function inPane(x,y){ const {w,h} = paneSize(); return x>=0 && y>=0 && x<w && y<h }
 function lockChart(on){ capturing = on; chart.applyOptions({handleScroll:!on, handleScale:!on}) }
 const stop = e => { e.stopPropagation(); e.preventDefault() };
+// Dois dedos = zoom do gráfico: cancela o que o primeiro dedo tinha começado (desenho, arrasto ou medição)
+const touchIds = new Set(); let gestureSnap = null;
+addEventListener('pointerup', e => touchIds.delete(e.pointerId), true);
+addEventListener('pointercancel', e => touchIds.delete(e.pointerId), true);
+function cancelTouchGesture(){
+  if (drag){
+    if (drag.clone && drag.moved){ const L = dr(), i = L.indexOf(drag.d); if (i >= 0) L.splice(i, 1); selectedId = null }
+    else drag.d.pts = drag.orig;
+    drag = null; updateSelBar();
+  }
+  drawState = gestureSnap?.draw ? clone(gestureSnap.draw) : null;
+  if (drawState){ drawState.dragging = false; drawState.brushing = false }
+  measure = gestureSnap?.measure ? clone(gestureSnap.measure) : null;
+  for (const id of touchIds) try{ mainPane.releasePointerCapture(id) }catch(_){}
+  if (capturing) lockChart(false);
+  updateHint();
+}
 mainPane.addEventListener('pointerdown', e => {
-  if (e.button > 0 || e.target.closest('.sel-bar,.lrow,.lact,.evcard,.dbanner')) return;
+  if (e.pointerType === 'touch'){
+    touchIds.add(e.pointerId);
+    if (touchIds.size >= 2){ cancelTouchGesture(); return }   // deixa o gráfico tratar do zoom
+    gestureSnap = {draw: drawState ? clone(drawState) : null, measure: measure ? clone(measure) : null};
+  }
+  if (e.button > 0 || e.target.closest('.sel-bar,.lrow,.lact,.evcard,.dbanner,.fab')) return;
   const {x,y} = localXY(e);
   if (!inPane(x,y) || !bars.length) return;
   const tol = e.pointerType === 'touch' ? 14 : 7;
@@ -2487,7 +2542,19 @@ function dialog({title, text, input, placeholder, ok, danger, noCancel}){
 /* ============================================================
    Barra de topo
    ============================================================ */
-function renderTF(){ $('tfs').innerHTML = Object.keys(TF).map(k => `<button class="tbtn tf ${S.tf===k?'active':''}" data-tf="${k}">${k}</button>`).join('') }
+function renderTF(){
+  $('tfs').innerHTML = Object.keys(TF).map(k => `<button class="tbtn tf ${S.tf===k?'active':''}" data-tf="${k}">${k}</button>`).join('');
+  $('tfMBtn').innerHTML = `${S.tf}<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>`;
+}
+// No telemóvel: um só botão com o intervalo atual, que abre a lista (como na app do TradingView)
+const TF_NAMES = {'1m':'1 minuto','5m':'5 minutos','15m':'15 minutos','1h':'1 hora','4h':'4 horas','1D':'1 dia','1S':'1 semana'};
+$('tfMBtn').addEventListener('click', e => {
+  const sec = (t, keys) => `<div class="mh">${t}</div>` + keys.map(k => `<button class="mi ${S.tf===k?'active':''}" data-tf="${k}"><span style="width:34px;font-weight:600">${k}</span><span>${TF_NAMES[k]}</span></button>`).join('');
+  showMenu(e.currentTarget, sec('Minutos', ['1m','5m','15m']) + sec('Horas', ['1h','4h']) + sec('Dias', ['1D','1S']), 'below', ev => {
+    const b = ev.target.closest('[data-tf]'); if (!b) return; hideMenu();
+    if (b.dataset.tf !== S.tf){ S.tf = b.dataset.tf; saveSettings(); loadChart() }
+  });
+});
 $('tfs').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (!b || b.dataset.tf === S.tf) return; S.tf = b.dataset.tf; saveSettings(); loadChart() });
 $('typeBtn').addEventListener('click', () => {
   showMenu($('typeBtn'), Object.entries(CHART_TYPES).map(([k,v]) => `<button class="mi ${S.chartType===k?'active':''}" data-ct="${k}">${iconSvg(v.icon)}${v.name}</button>`).join(''), 'below', e => {
